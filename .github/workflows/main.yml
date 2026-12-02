@@ -97,7 +97,10 @@ jobs:
             echo "::endgroup::"
           done
           echo "::group::Cloudflare Worker relay"
-          curl -4 -sS -X POST \
+          curl -4 -sS -D - \
+            --connect-timeout 10 --max-time 20 \
+            https://campus-alert-proxy.volcano-dog-92a.workers.dev/health || true
+          curl -4 -sS -D - -X POST \
             -H 'content-type: application/json' \
             --data-binary '{"method":"samllProgramGetRoom","bizcontent":"{\"schoolno\":\"768\",\"optype\":1,\"payproid\":\"953\",\"areaid\":\"0\",\"buildid\":\"0\",\"unitid\":\"0\",\"levelid\":\"0\",\"businesstype\":\"2\",\"idserial\":\"\"}","timestamp":"26-12-02 18:50:00","sourceId":2}' \
             -w '\nhttp=%{http_code} total=%{time_total}s ip=%{remote_ip}\n' \
