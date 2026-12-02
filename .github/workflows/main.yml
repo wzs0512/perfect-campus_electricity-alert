@@ -1,28 +1,37 @@
-name: 完美校园低电费提醒
+name: 完美校园电费查询
+
 on:
   schedule:
-    - cron: "0 4,11 * * *"  # 世界协调时，相当于北京时间每天 12 点和 19 点各运行一次
-    
+    - cron: "5 4 * * *"
   workflow_dispatch:
+    inputs:
+      test_notification:
+        description: "发送一条测试通知"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: perfect-campus-electricity
+  cancel-in-progress: false
 
 jobs:
-  main:
+  check:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - name: Checkout code
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Installation dependencies
-        run: |
-          sudo apt-get update -y  
-          sudo apt-get install -y curl jq
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
 
-      - name: Run main.sh
+      - name: Query and notify
         env:
-          QMSG_KEY: ${{ secrets.QMSG_KEY }}
-          SCHOOL_ID: ${{ secrets.SCHOOL_ID }}
-          STUDENT_ID: ${{ secrets.STUDENT_ID }}
-          ALERT_QQ: ${{ secrets.ALERT_QQ }}
-          ALERT_THRESHOLD: ${{ vars.ALERT_THRESHOLD }}
-        run: |
-          bash ./main.sh
+          CONFIG_JSON: ${{ secrets.CONFIG_JSON }}
+          TEST_NOTIFICATION: ${{ github.event_name == 'workflow_dispatch' && inputs.test_notification }}
+        run: node .github/scripts/campus-alert.js
