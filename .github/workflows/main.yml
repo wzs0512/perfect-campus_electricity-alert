@@ -33,6 +33,14 @@ jobs:
       - name: Network diagnostics
         if: github.event_name == 'workflow_dispatch'
         run: |
+          echo "::group::Pinned gateway test"
+          sudo sh -c '
+            echo "124.71.132.148 cloudpaygateway.17wanxiao.com" >> /etc/hosts
+            echo "123.60.144.154 cloudpaygateway.59wanmei.com" >> /etc/hosts
+          '
+          getent ahostsv4 cloudpaygateway.17wanxiao.com || true
+          getent ahostsv4 cloudpaygateway.59wanmei.com || true
+          echo "::endgroup::"
           echo "::group::/etc/hosts"
           cat /etc/hosts
           echo "::endgroup::"
@@ -48,19 +56,31 @@ jobs:
           import json
           import urllib.request
 
+          endpoints = (
+              ("AliDNS", "https://dns.alidns.com/resolve"),
+              ("DNSPod", "https://doh.pub/dns-query"),
+          )
           for host in (
               "cloudpaygateway.17wanxiao.com",
               "cloudpaygateway.59wanmei.com",
           ):
-              try:
-                  with urllib.request.urlopen(
-                      f"https://1.1.1.1/dns-query?name={host}&type=A",
-                      timeout=10,
-                  ) as response:
-                      data = json.load(response)
-                  print(f"DoH {host}: {[item.get('data') for item in data.get('Answer', [])]}")
-              except Exception as error:
-                  print(f"DoH {host} failed: {error}")
+              for name, endpoint in endpoints:
+                  try:
+                      request = urllib.request.Request(
+                          f"{endpoint}?name={host}&type=A&ct=application/dns-json",
+                          headers={
+                              "accept": "application/dns-json",
+                              "user-agent": "curl/8",
+                          },
+                      )
+                      with urllib.request.urlopen(request, timeout=10) as response:
+                          data = json.load(response)
+                      print(
+                          f"DoH {name} {host}: "
+                          f"{[item.get('data') for item in data.get('Answer', [])]}"
+                      )
+                  except Exception as error:
+                      print(f"DoH {name} {host} failed: {error}")
           PY
           for url in \
             "https://cloudpaygateway.17wanxiao.com/paygateway/smallpaygateway/trade" \
