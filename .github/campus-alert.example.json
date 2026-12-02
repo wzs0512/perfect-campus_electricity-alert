@@ -1,0 +1,14 @@
+{
+  "schoolcode": "768",
+  "payproid": "953",
+  "buildingName": "10号楼",
+  "roomNumber": "101",
+  "threshold": 30,
+  "notifyMode": "daily",
+  "channels": [
+    {
+      "type": "serverchan",
+      "sendKey": "SCTxxxxxxxxxxxxxxxx"
+    }
+  ]
+}
