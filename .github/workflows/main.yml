@@ -96,6 +96,14 @@ jobs:
               --connect-timeout 10 --max-time 20 "$url" || true
             echo "::endgroup::"
           done
+          echo "::group::Cloudflare Worker relay"
+          curl -4 -sS -X POST \
+            -H 'content-type: application/json' \
+            --data-binary '{"method":"samllProgramGetRoom","bizcontent":"{\"schoolno\":\"768\",\"optype\":1,\"payproid\":\"953\",\"areaid\":\"0\",\"buildid\":\"0\",\"unitid\":\"0\",\"levelid\":\"0\",\"businesstype\":\"2\",\"idserial\":\"\"}","timestamp":"26-12-02 18:50:00","sourceId":2}' \
+            -w '\nhttp=%{http_code} total=%{time_total}s ip=%{remote_ip}\n' \
+            --connect-timeout 10 --max-time 30 \
+            https://campus-alert-proxy.volcano-dog-92a.workers.dev || true
+          echo "::endgroup::"
 
       - name: Query and notify
         env:
