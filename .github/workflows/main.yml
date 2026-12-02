@@ -33,16 +33,45 @@ jobs:
       - name: Network diagnostics
         if: github.event_name == 'workflow_dispatch'
         run: |
+          echo "::group::/etc/hosts"
+          cat /etc/hosts
+          echo "::endgroup::"
+          echo "::group::/etc/resolv.conf"
+          cat /etc/resolv.conf
+          echo "::endgroup::"
           for host in cloudpaygateway.17wanxiao.com cloudpaygateway.59wanmei.com; do
             echo "::group::DNS $host"
             getent ahostsv4 "$host" || true
             echo "::endgroup::"
           done
+          python3 - <<'PY'
+          import json
+          import urllib.request
+
+          for host in (
+              "cloudpaygateway.17wanxiao.com",
+              "cloudpaygateway.59wanmei.com",
+          ):
+              try:
+                  with urllib.request.urlopen(
+                      f"https://1.1.1.1/dns-query?name={host}&type=A",
+                      timeout=10,
+                  ) as response:
+                      data = json.load(response)
+                  print(f"DoH {host}: {[item.get('data') for item in data.get('Answer', [])]}")
+              except Exception as error:
+                  print(f"DoH {host} failed: {error}")
+          PY
           for url in \
             "https://cloudpaygateway.17wanxiao.com/paygateway/smallpaygateway/trade" \
             "https://cloudpaygateway.59wanmei.com:8087/paygateway/smallpaygateway/trade"; do
             echo "::group::HTTP $url"
             curl -4 -sS -o /dev/null \
+              -w 'http=%{http_code} connect=%{time_connect}s tls=%{time_appconnect}s total=%{time_total}s ip=%{remote_ip}\n' \
+              --connect-timeout 10 --max-time 20 "$url" || true
+            echo "::endgroup::"
+            echo "::group::HTTP with Cloudflare DoH $url"
+            curl -4 -sS -o /dev/null --doh-url https://1.1.1.1/dns-query \
               -w 'http=%{http_code} connect=%{time_connect}s tls=%{time_appconnect}s total=%{time_total}s ip=%{remote_ip}\n' \
               --connect-timeout 10 --max-time 20 "$url" || true
             echo "::endgroup::"
