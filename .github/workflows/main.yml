@@ -30,8 +30,27 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Network diagnostics
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          for host in cloudpaygateway.17wanxiao.com cloudpaygateway.59wanmei.com; do
+            echo "::group::DNS $host"
+            getent ahostsv4 "$host" || true
+            echo "::endgroup::"
+          done
+          for url in \
+            "https://cloudpaygateway.17wanxiao.com/paygateway/smallpaygateway/trade" \
+            "https://cloudpaygateway.59wanmei.com:8087/paygateway/smallpaygateway/trade"; do
+            echo "::group::HTTP $url"
+            curl -4 -sS -o /dev/null \
+              -w 'http=%{http_code} connect=%{time_connect}s tls=%{time_appconnect}s total=%{time_total}s ip=%{remote_ip}\n' \
+              --connect-timeout 10 --max-time 20 "$url" || true
+            echo "::endgroup::"
+          done
+
       - name: Query and notify
         env:
           CONFIG_JSON: ${{ secrets.CONFIG_JSON }}
           TEST_NOTIFICATION: ${{ github.event_name == 'workflow_dispatch' && inputs.test_notification }}
+          NODE_OPTIONS: "--dns-result-order=ipv4first"
         run: node .github/scripts/campus-alert.js

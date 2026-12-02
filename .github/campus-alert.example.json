@@ -3,6 +3,7 @@
   "payproid": "953",
   "buildingName": "10号楼",
   "roomNumber": "101",
+  "roomKeyword": "",
   "threshold": 30,
   "notifyMode": "daily",
   "channels": [

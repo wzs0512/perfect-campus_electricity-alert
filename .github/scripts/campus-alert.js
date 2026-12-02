@@ -1,7 +1,13 @@
 "use strict";
 
-const GATEWAY_URL =
-  "https://cloudpaygateway.17wanxiao.com/paygateway/smallpaygateway/trade";
+const dns = require("node:dns");
+
+dns.setDefaultResultOrder("ipv4first");
+
+const GATEWAY_ENDPOINTS = [
+  "https://cloudpaygateway.17wanxiao.com/paygateway/smallpaygateway/trade",
+  "https://cloudpaygateway.59wanmei.com:8087/paygateway/smallpaygateway/trade",
+];
 const USER_AGENT =
   "Mozilla/5.0 (Linux; Android 12; wv) AppleWebKit/537.36 " +
   "(KHTML, like Gecko) Version/4.0 Chrome/110.0 Mobile Safari/537.36 " +
@@ -39,13 +45,36 @@ function gatewayTimestamp() {
   );
 }
 
-async function gatewayRequest(method, bizcontent) {
-  const response = await fetch(GATEWAY_URL, {
+function gatewayEndpoints(config) {
+  return [
+    ...new Set(
+      [config.gatewayUrl, ...GATEWAY_ENDPOINTS].filter(Boolean).map(String)
+    ),
+  ];
+}
+
+function errorDetail(error) {
+  const cause = error && error.cause ? error.cause : {};
+  return [
+    error && error.message,
+    cause.code && `code=${cause.code}`,
+    cause.errno && `errno=${cause.errno}`,
+    cause.syscall && `syscall=${cause.syscall}`,
+    cause.hostname && `hostname=${cause.hostname}`,
+    cause.message && `cause=${cause.message}`,
+  ]
+    .filter(Boolean)
+    .join(" | ");
+}
+
+async function gatewayRequestOnce(endpoint, method, bizcontent) {
+  const origin = new URL(endpoint).origin;
+  const response = await fetch(endpoint, {
     method: "POST",
     headers: {
       "content-type": "application/json",
-      Origin: "https://cloudpaygateway.17wanxiao.com",
-      Referer: "https://cloudpaygateway.17wanxiao.com/pay/index.html",
+      Origin: origin,
+      Referer: `${origin}/pay/index.html`,
       "user-agent": USER_AGENT,
     },
     body: JSON.stringify({
@@ -54,34 +83,58 @@ async function gatewayRequest(method, bizcontent) {
       timestamp: gatewayTimestamp(),
       sourceId: 2,
     }),
-    signal: AbortSignal.timeout(30000),
+    signal: AbortSignal.timeout(25000),
   });
   const text = await response.text();
-  if (!response.ok) throw new Error(`云缴费接口 HTTP ${response.status}`);
+  if (!response.ok) {
+    throw new Error(`云缴费接口 HTTP ${response.status}：${text.slice(0, 160)}`);
+  }
   let data;
   try {
     data = JSON.parse(text);
   } catch {
-    throw new Error("云缴费接口返回了非 JSON 内容。");
+    throw new Error(`云缴费接口返回了非 JSON 内容：${text.slice(0, 160)}`);
   }
   if (String(data.returncode) !== "SUCCESS") {
-    throw new Error(String(data.returnmsg || "云缴费接口返回失败"));
+    throw new Error(String(data.returnmsg || data.subMsg || "云缴费接口返回失败"));
   }
   return data.businessData;
 }
 
+async function gatewayRequest(method, bizcontent, config) {
+  const failures = [];
+  for (const endpoint of gatewayEndpoints(config)) {
+    for (let attempt = 1; attempt <= 2; attempt += 1) {
+      try {
+        return await gatewayRequestOnce(endpoint, method, bizcontent);
+      } catch (error) {
+        const host = new URL(endpoint).host;
+        failures.push(`${host} 第${attempt}次：${errorDetail(error)}`);
+        if (attempt === 1) {
+          await new Promise((resolve) => setTimeout(resolve, 1500));
+        }
+      }
+    }
+  }
+  throw new Error(`云缴费接口不可达。${failures.join("；")}`);
+}
+
 async function listRooms(config, optype, parents = {}) {
-  return gatewayRequest("samllProgramGetRoom", {
-    schoolno: String(config.schoolcode),
-    optype,
-    payproid: String(config.payproid),
-    areaid: String(parents.areaid || "0"),
-    buildid: String(parents.buildid || "0"),
-    unitid: String(parents.unitid || "0"),
-    levelid: String(parents.levelid || "0"),
-    businesstype: String(config.businesstype || "2"),
-    idserial: "",
-  });
+  return gatewayRequest(
+    "samllProgramGetRoom",
+    {
+      schoolno: String(config.schoolcode),
+      optype,
+      payproid: String(config.payproid),
+      areaid: String(parents.areaid || "0"),
+      buildid: String(parents.buildid || "0"),
+      unitid: String(parents.unitid || "0"),
+      levelid: String(parents.levelid || "0"),
+      businesstype: String(config.businesstype || "2"),
+      idserial: "",
+    },
+    config
+  );
 }
 
 function buildingKey(value) {
@@ -96,13 +149,12 @@ function buildingKey(value) {
 }
 
 function roomNumberFromName(name) {
-  const parts = String(name || "").split("-").filter(Boolean);
-  for (let index = parts.length - 1; index >= 0; index -= 1) {
-    const match = parts[index].match(/^(\d+)/);
-    if (match) return String(Number(match[1]));
-  }
-  const match = String(name || "").match(/(\d{3,5})/);
-  return match ? String(Number(match[1])) : "";
+  const text = String(name || "").replace(
+    /照明|空调|电表|电控|热水|冷水|插座/g,
+    ""
+  );
+  const matches = [...text.matchAll(/(\d+)/g)].map((match) => match[1]);
+  return matches.length ? String(Number(matches[matches.length - 1])) : "";
 }
 
 async function resolveRooms(config) {
@@ -166,12 +218,16 @@ async function resolveRooms(config) {
 }
 
 async function queryRoomState(config, room) {
-  const data = await gatewayRequest("samllProgramGetRoomState", {
-    payproid: String(config.payproid),
-    schoolcode: String(config.schoolcode),
-    roomverify: room.roomverify,
-    businesstype: String(config.businesstype || "2"),
-  });
+  const data = await gatewayRequest(
+    "samllProgramGetRoomState",
+    {
+      payproid: String(config.payproid),
+      schoolcode: String(config.schoolcode),
+      roomverify: room.roomverify,
+      businesstype: String(config.businesstype || "2"),
+    },
+    config
+  );
   const remaining = Number(data && data.quantity);
   if (!Number.isFinite(remaining)) throw new Error("接口没有返回剩余电量。");
   return {

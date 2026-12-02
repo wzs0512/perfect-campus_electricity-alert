@@ -36,6 +36,28 @@
 
 把 `buildingName`、`roomNumber` 改成你自己的宿舍。`buildingName` 可以写 `10号楼`、`10号学生公寓`、`16号学生公寓A区` 等。
 
+如果房间名比较特殊（例如 `15号学生公寓A区 / 15A639照明`），推荐写成：
+
+```json
+{
+  "schoolcode": "768",
+  "payproid": "953",
+  "buildingName": "15号学生公寓A区",
+  "roomNumber": "639",
+  "roomKeyword": "照明",
+  "threshold": 30,
+  "notifyMode": "daily",
+  "channels": [
+    {
+      "type": "serverchan",
+      "sendKey": "你的 Server酱 SendKey"
+    }
+  ]
+}
+```
+
+`roomKeyword` 可选，用于同一房间号有照明、空调等多个电表时进一步筛选。
+
 ## 二、开通免费微信通知（Server酱）
 
 1. 打开 <https://sct.ftqq.com/>
@@ -97,3 +119,10 @@ PushPlus 仍兼容，但可能需要付费认证，不推荐：
 - 如果查询接口失败，会尝试发一条“查询失败”通知到已配置渠道。
 - GitHub 公共仓库如果连续 60 天没有仓库活动，定时 workflow 可能被自动停用；届时到 Actions 页面手动运行一次即可。
 - 这是非官方接口适配，学校和完美校园可能调整接口。
+
+## 七、查询失败时
+
+- 工作流会依次尝试 `cloudpaygateway.17wanxiao.com` 和备用网关 `cloudpaygateway.59wanmei.com:8087`。
+- 手动运行 `workflow_dispatch` 时，`Network diagnostics` 步骤会显示 DNS、连接和 TLS 结果，但不会输出房间号或通知密钥。
+- 如果提示“没有匹配到房间或电表”，请检查 `buildingName`、`roomNumber`，复杂房间名可增加 `roomKeyword`。
+- 如果两个网关都显示连接失败，说明 GitHub 海外服务器无法访问学校接口，此时需要改用本地计划任务或自建代理。
